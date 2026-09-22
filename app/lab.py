@@ -1,4 +1,4 @@
-import duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
+import os, duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
 import plotly.express as px, plotly.graph_objects as go
 
 st.set_page_config(page_title="PitchLab", layout="wide", page_icon="⚾")
@@ -9,11 +9,18 @@ st.markdown("<style>.block-container{padding-top:2rem;} h1{font-weight:800;lette
 
 @st.cache_resource
 def load_model():
-    return lgb.Booster(model_file="data/stuff_model.txt")
+    return lgb.Booster(model_file="models/stuff_model.txt")
+
+@st.cache_resource
+def get_con():
+    token = st.secrets.get("motherduck_token", os.environ.get("motherduck_token"))
+    if token:
+        return duckdb.connect(f"md:pitchlab?motherduck_token={token}", read_only=True)
+    return duckdb.connect("data/pitchlab.duckdb", read_only=True)  # local fallback
 
 @st.cache_data
 def load(level):
-    con = duckdb.connect("data/pitchlab.duckdb", read_only=True)
+    con = get_con()
     if level == "MLB":
         df = con.execute("SELECT game_year, pitcher, player_name, pitch_type, stand, p_throws, velo, h_break, v_break, spin, extension, delta_run_exp FROM clean WHERE delta_run_exp IS NOT NULL").df()
     else:
