@@ -15,7 +15,7 @@ def load_model():
 def get_con():
     token = st.secrets.get("motherduck_token", os.environ.get("motherduck_token"))
     if token:
-        return duckdb.connect(f"md:pitchlab?motherduck_token={token}", read_only=True)
+        return duckdb.connect("md:pitchlab", config={"motherduck_token": token}, read_only=True)
     return duckdb.connect("data/pitchlab.duckdb", read_only=True)  # local fallback
 
 @st.cache_data
