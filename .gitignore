@@ -12,3 +12,4 @@ wheels/
 # large local-only data
 data/
 .streamlit/secrets.toml
+.env

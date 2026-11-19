@@ -1,4 +1,4 @@
-import os, duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
+import os, pathlib, duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
 import plotly.express as px, plotly.graph_objects as go
 
 st.set_page_config(page_title="PitchLab", layout="wide", page_icon="⚾")
@@ -7,15 +7,29 @@ FEATS = ['velo','h_break','v_break','spin','extension',
 
 st.markdown("<style>.block-container{padding-top:2rem;} h1{font-weight:800;letter-spacing:-1px;} [data-testid='stMetricValue']{font-size:3rem;font-weight:800;}</style>", unsafe_allow_html=True)
 
+def model_path(season=None):
+    # models/stuff_<T>.txt is trained only on seasons < T (src/train_walkforward.py).
+    # Grade a season with the newest such model at or before it, so grades are
+    # out-of-sample; seasons with none (the first) fall back to stuff_model.txt.
+    # season=None (Sandbox) means the newest model.
+    ys = sorted(int(p.stem.split('_')[1]) for p in pathlib.Path("models").glob("stuff_[0-9]*.txt"))
+    ok = [y for y in ys if season is None or y <= season]
+    return f"models/stuff_{ok[-1]}.txt" if ok else "models/stuff_model.txt"
+
 @st.cache_resource
-def load_model():
-    return lgb.Booster(model_file="models/stuff_model.txt")
+def load_model(season=None):
+    return lgb.Booster(model_file=model_path(season))
 
 @st.cache_resource
 def get_con():
     token = st.secrets.get("motherduck_token", os.environ.get("motherduck_token"))
     if token:
-        return duckdb.connect("md:pitchlab", config={"motherduck_token": token}, read_only=True)
+        try:
+            return duckdb.connect("md:pitchlab", config={"motherduck_token": token}, read_only=True)
+        except Exception as e:
+            if not os.path.exists("data/pitchlab.duckdb"):
+                raise  # cloud: no local copy, so surface the MotherDuck error
+            print(f"MotherDuck unavailable, using local database: {e}")
     return duckdb.connect("data/pitchlab.duckdb", read_only=True)  # local fallback
 
 @st.cache_data
@@ -34,7 +48,10 @@ def load(level):
     df['h_diff'] = df.h_break - df.fb_h_break
     df['v_diff'] = df.v_break - df.fb_v_break
     df['same_hand'] = (df.stand == df.p_throws).astype(int)
-    df['grade'] = -load_model().predict(df[FEATS]) * 100
+    df['grade'] = np.nan
+    for yr in df.game_year.unique():
+        i = df.game_year == yr
+        df.loc[i, 'grade'] = -load_model(int(yr)).predict(df.loc[i, FEATS]) * 100
     return df
 
 NAMES = {'FF':'4-Seam','SI':'Sinker','FC':'Cutter','SL':'Slider','ST':'Sweeper',
@@ -59,10 +76,10 @@ arse['pitch'] = arse.pitch_type.map(NAMES).fillna(arse.pitch_type)
 def style(d, cols):
     return d.style.background_gradient(cmap='RdYlGn', subset=cols).format(precision=1)
 
-st.caption("Stuff grades from pitch shape only — no location, no results. 100 = league average, 110 = one SD better. Backtested on unseen seasons: predicts next-year run prevention at **0.371** vs **0.258** for actual results."
+st.caption("Stuff grades from pitch shape only — no location, no results. 100 = league average. Backtested on unseen seasons: predicts next-year run prevention at **0.313** vs **0.250** for actual results."
            + (" Triple-A pitches are graded by the same MLB-trained model on the MLB scale." if level == "Triple-A" else ""))
 
-tab1, tab2, tab3 = st.tabs(["🏆  Leaderboard", "👤  Pitcher", "🎛  Sandbox"])
+tab1, tab2, tab3, tab4 = st.tabs(["🏆  Leaderboard", "👤  Pitcher", "🎛  Sandbox", "💬  Ask"])
 
 with tab1:
     c1, c2, c3 = st.columns([1,1,2])
@@ -122,11 +139,14 @@ with tab3:
     ext  = c1.slider("Extension (ft)", 4.5, 8.0, 6.5, 0.1)
     hb   = c2.slider("Horizontal break (in) — + is arm side", -25.0, 25.0, 8.0, 0.5)
     vb   = c2.slider("Vertical break (in) — + is ride", -20.0, 25.0, 15.0, 0.5)
-    fbv  = c2.slider("Your fastball velocity (mph)", 80.0, 105.0, 94.0, 0.5)
     same = c2.checkbox("Same-handed batter", value=True)
+    c1.markdown("**Your fastball**")
+    fbv  = c1.slider("Fastball velocity (mph)", 80.0, 105.0, 94.0, 0.5)
+    fbhb = c1.slider("Fastball horizontal break (in)", -25.0, 25.0, 8.0, 0.5)
+    fbvb = c1.slider("Fastball vertical break (in)", -20.0, 25.0, 15.0, 0.5)
 
     row = pd.DataFrame([{'velo':velo,'h_break':hb,'v_break':vb,'spin':spin,'extension':ext,
-        'velo_diff':velo-fbv,'h_diff':0.0,'v_diff':0.0,'same_hand':int(same)}])[FEATS]
+        'velo_diff':velo-fbv,'h_diff':hb-fbhb,'v_diff':vb-fbvb,'same_hand':int(same)}])[FEATS]
     s = 100 + 10 * ((-load_model().predict(row)[0]*100) - mu) / sd
 
     with c3:
@@ -147,3 +167,26 @@ with tab3:
         top.columns = ['Pitcher','Pitch','Pitches']
         st.write("**Who throws something like this:**")
         st.dataframe(top, width='stretch', hide_index=True)
+
+
+with tab4:
+    st.subheader("Ask the data anything")
+    st.caption("Your question becomes a database query. The SQL is shown so you can check it.")
+    st.write("Try: *Which pitchers threw the hardest average sweeper in 2026?*")
+    q = st.text_input("Question", key="askbox")
+    if q:
+        import sys, pathlib
+        sys.path.insert(0, str(pathlib.Path.cwd() / "src"))
+        from dotenv import load_dotenv
+        load_dotenv()
+        try:
+            from ask import ask as run_ask
+            with st.spinner("Thinking..."):
+                sql, res, summary = run_ask(q)
+            if summary:
+                st.success(summary)
+            st.dataframe(res, width='stretch', hide_index=True)
+            with st.expander("SQL used"):
+                st.code(sql, language="sql")
+        except Exception as e:
+            st.error(f"Could not answer that: {e}")
