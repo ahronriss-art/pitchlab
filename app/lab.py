@@ -114,7 +114,15 @@ level = st.radio("Level", ["MLB", "Triple-A"], horizontal=True, label_visibility
 
 # always scale to MLB, so a 100 in Triple-A means MLB-average stuff
 mlb = load("MLB")
-mu, sd = mlb.grade.mean(), mlb.grade.std()
+@st.cache_data
+def scale():
+    # One fixed scale for every season (no per-season re-centering, so trends are real):
+    # 100 = average MLB pitch 2021-26; 10 points = one SD of pitcher x pitch-type x season
+    # averages (MLB, 200+ pitches), which is the level the app displays.
+    m = load("MLB")
+    g = m.groupby(['pitcher','game_year','pitch_type']).grade.agg(['mean','size'])
+    return m.grade.mean(), g.loc[g['size'] >= 200, 'mean'].std()
+mu, sd = scale()
 df = load(level).copy()
 df['stuff'] = 100 + 10 * (df.grade - mu) / sd
 
@@ -131,7 +139,7 @@ if level == "Triple-A":
 def style(d, cols):
     return d.style.background_gradient(cmap='RdYlGn', subset=cols).format(precision=1)
 
-st.caption("Stuff grades from pitch shape only — no location, no results. 100 = league average. Backtested on unseen seasons: predicts next-year run prevention at **0.313** vs **0.250** for actual results."
+st.caption("Stuff grades from pitch shape only — no location, no results. 100 = average MLB pitch (2021–26); 110 = one SD above, among pitchers' pitch types with 200+ pitches in a season. The scale is fixed across seasons, so year-to-year changes are real. Backtested on unseen seasons: predicts next-year run prevention at **0.313** vs **0.250** for actual results."
            + (" Triple-A pitches are graded by the same MLB-trained model on the MLB scale, with Triple-A tracking adjusted to match Statcast readings (shapes shown are adjusted)."
               " **Slurve ⚠️ grades are unreliable:** about 23% of Triple-A slurves are unlike any MLB pitch the model learned from." if level == "Triple-A" else ""))
 
