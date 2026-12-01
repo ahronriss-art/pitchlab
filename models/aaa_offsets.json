@@ -1,12 +1,12 @@
 {
   "add": {
-    "velo": 0.2938,
-    "spin": 20.0946,
-    "extension": 0.0939
+    "velo": 0.2935,
+    "spin": 20.124,
+    "extension": 0.094
   },
   "scale": {
-    "h_break": 1.02858,
+    "h_break": 1.02855,
     "v_break": 1.01964
   },
-  "pairs": 1650
+  "pairs": 1648
 }

@@ -18,6 +18,10 @@ FROM pitches
 WHERE pitch_type IS NOT NULL
   AND pitch_type NOT IN ('PO','EP','FO','KN','SC','CS','FA','UN')
   AND velo IS NOT NULL AND h_break IS NOT NULL AND spin IS NOT NULL
+  -- physically implausible / not real pitching: position players lobbing (< 60 mph),
+  -- tracking glitches (spin > 3500, extension outside 4.5-8 ft; missing extension is kept)
+  AND velo >= 60 AND spin <= 3500
+  AND (extension IS NULL OR extension BETWEEN 4.5 AND 8)
 """)
 print(con.execute("SELECT COUNT(*) AS clean_pitches FROM clean").df())
 print("\nAverage shape by pitch type (2026):")

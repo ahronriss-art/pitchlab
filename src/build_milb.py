@@ -12,6 +12,10 @@ FROM read_parquet('data/raw_milb/*.parquet', union_by_name=true)
 WHERE pitch_type IS NOT NULL
   AND pitch_type NOT IN ('PO','EP','FO','KN','SC','CS','FA','UN')
   AND velo IS NOT NULL AND spin IS NOT NULL AND h_break IS NOT NULL
+  AND level = 'AAA'   -- a few stray Single-A games were downloaded
+  -- same plausibility filters as clean.py
+  AND velo >= 60 AND spin <= 3500
+  AND (extension IS NULL OR extension BETWEEN 4.5 AND 8)
 """)
 print(con.execute("SELECT game_year, COUNT(*) AS pitches FROM milb GROUP BY 1 ORDER BY 1").df())
 print("\nTriple-A average shape by pitch type (2026):")
