@@ -139,7 +139,7 @@ if level == "Triple-A":
 def style(d, cols):
     return d.style.background_gradient(cmap='RdYlGn', subset=cols).format(precision=1)
 
-st.caption("Stuff grades from pitch shape only — no location, no results. 100 = average MLB pitch (2021–26); 110 = one SD above, among pitchers' pitch types with 200+ pitches in a season. The scale is fixed across seasons, so year-to-year changes are real. Backtested on unseen seasons: predicts next-year run prevention at **0.314** vs **0.250** for actual results."
+st.caption("Stuff grades from pitch shape only — no location, no results. 100 = average MLB pitch (2021–26); 110 = one SD above, among pitchers' pitch types with 200+ pitches in a season. The scale is fixed across seasons, so year-to-year changes are real. Backtested on unseen seasons: predicts next-year run prevention at **0.310** vs **0.251** for actual results."
            + (" Triple-A pitches are graded by the same MLB-trained model on the MLB scale, with Triple-A tracking adjusted to match Statcast readings (shapes shown are adjusted)."
               " **Slurve ⚠️ grades are unreliable:** about 23% of Triple-A slurves are unlike any MLB pitch the model learned from." if level == "Triple-A" else ""))
 
