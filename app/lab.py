@@ -1,4 +1,4 @@
-import os, pathlib, duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
+import os, json, pathlib, duckdb, numpy as np, pandas as pd, lightgbm as lgb, streamlit as st
 import plotly.express as px, plotly.graph_objects as go
 
 st.set_page_config(page_title="PitchLab", layout="wide", page_icon="⚾")
@@ -40,7 +40,14 @@ def load(level):
     else:
         # Triple-A comes from the Stats API, not Statcast: no run values, and FT is its old two-seam code
         df = con.execute("SELECT game_year, pitcher, player_name, CASE WHEN pitch_type = 'FT' THEN 'SI' ELSE pitch_type END AS pitch_type, stand, p_throws, velo, h_break, v_break, spin, extension FROM milb WHERE level = 'AAA'").df()
-    fb = (df[df.pitch_type.isin(['FF','SI'])]
+        # Triple-A tracking reads slightly low vs Statcast for the same pitch; put it on
+        # the Statcast scale before grading (src/derive_aaa_offsets.py)
+        off = json.load(open("models/aaa_offsets.json"))
+        for c, v in off["add"].items():
+            df[c] += v
+        for c, v in off["scale"].items():
+            df[c] *= v
+    fb =(df[df.pitch_type.isin(['FF','SI'])]
           .groupby(['pitcher','game_year'])[['velo','h_break','v_break']]
           .mean().add_prefix('fb_').reset_index())
     df = df.merge(fb, on=['pitcher','game_year'], how='left')
@@ -53,6 +60,51 @@ def load(level):
         i = df.game_year == yr
         df.loc[i, 'grade'] = -load_model(int(yr)).predict(df.loc[i, FEATS]) * 100
     return df
+
+# --- Similar arsenals (descriptive only) ---
+# Each pitcher-season is a vector over 8 pitch families: usage share, plus velo/HB/VB/spin
+# z-scored within the family (vs MLB) and weighted by sqrt(usage). Families under 3% usage
+# count as not thrown. Backtest (2022-25, n=1,259): comps' next-season results did NOT
+# predict a pitcher's next season better than random same-role pitchers, so this is
+# shown as a description of shape only, never as a forecast.
+FAM = {'FF':'FF','SI':'SI','FC':'FC','SL':'SL','ST':'ST','SV':'ST',
+       'CU':'CU','KC':'CU','CH':'CH','FS':'FS'}
+FAMS = ['FF','SI','FC','SL','ST','CU','CH','FS']
+SH = ['velo','h_break','v_break','spin']
+
+def arsenal(d):
+    d = d.assign(fam=d.pitch_type.map(FAM)).dropna(subset=['fam'])
+    K = ['pitcher','game_year']
+    pf = (d.groupby(K+['fam'])[SH].mean()
+           .join(d.groupby(K+['fam']).size().rename('k')).reset_index())
+    pf['use'] = pf.k / pf.groupby(K).k.transform('sum')
+    return pf[pf.use >= 0.03]
+
+def arsenal_vec(pf, stats):
+    out = []
+    for f in FAMS:
+        g = pf[pf.fam == f].set_index(['pitcher','game_year'])
+        out.append(pd.DataFrame({f'{f}_use': g.use * 2.5,
+            **{f'{f}_{c}': np.sqrt(g.use) * (g[c] - stats.loc[f, (c,'mean')]) / stats.loc[f, (c,'std')]
+               for c in SH}}))
+    return pd.concat(out, axis=1).fillna(0.0)
+
+def mix_label(pf):
+    return (pf.sort_values('use', ascending=False)
+              .groupby(['pitcher','game_year'])
+              .apply(lambda g: " · ".join(f"{f} {u:.0%}" for f, u in zip(g.fam, g.use)), include_groups=False))
+
+@st.cache_data
+def comp_pool():
+    m = load("MLB")
+    pf = arsenal(m)
+    stats = pf.groupby('fam')[SH].agg(['mean','std'])
+    info = m.groupby(['pitcher','game_year']).agg(name=('player_name','first'),
+                                                  grade=('grade','mean'), n=('grade','size'))
+    info = info[info.n >= 500]
+    V = arsenal_vec(pf, stats).loc[info.index]
+    info['mix'] = mix_label(pf).reindex(info.index)
+    return V, stats, info
 
 NAMES = {'FF':'4-Seam','SI':'Sinker','FC':'Cutter','SL':'Slider','ST':'Sweeper',
          'CU':'Curveball','KC':'Knuckle Curve','CH':'Changeup','FS':'Splitter','SV':'Slurve'}
@@ -72,12 +124,16 @@ arse = (df.groupby(['player_name','game_year','pitch_type'])
                spin=('spin','mean'), n=('stuff','size')).reset_index())
 arse['pct'] = (arse.groupby(['game_year','pitch_type']).stuff.rank(pct=True)*100).round(0)
 arse['pitch'] = arse.pitch_type.map(NAMES).fillna(arse.pitch_type)
+if level == "Triple-A":
+    # ~23% of Triple-A slurves fall outside the MLB training distribution
+    arse.loc[arse.pitch_type == 'SV', 'pitch'] = "Slurve ⚠️"
 
 def style(d, cols):
     return d.style.background_gradient(cmap='RdYlGn', subset=cols).format(precision=1)
 
 st.caption("Stuff grades from pitch shape only — no location, no results. 100 = league average. Backtested on unseen seasons: predicts next-year run prevention at **0.313** vs **0.250** for actual results."
-           + (" Triple-A pitches are graded by the same MLB-trained model on the MLB scale." if level == "Triple-A" else ""))
+           + (" Triple-A pitches are graded by the same MLB-trained model on the MLB scale, with Triple-A tracking adjusted to match Statcast readings (shapes shown are adjusted)."
+              " **Slurve ⚠️ grades are unreliable:** about 23% of Triple-A slurves are unlike any MLB pitch the model learned from." if level == "Triple-A" else ""))
 
 tab1, tab2, tab3, tab4 = st.tabs(["🏆  Leaderboard", "👤  Pitcher", "🎛  Sandbox", "💬  Ask"])
 
@@ -130,6 +186,35 @@ with tab2:
     f2.update_traces(line_color='#e34', line_width=3, marker_size=10)
     f2.update_layout(title="Stuff by season", height=460, xaxis_title="")
     c2.plotly_chart(f2, width='stretch')
+
+    st.subheader("Similar arsenals — descriptive, not predictive")
+    st.caption("These pitchers throw similar shapes; this does not forecast performance. "
+               "Most similar first, from MLB pitcher-seasons with 500+ pitches, 2021–2026 "
+               "(one row per pitcher, his closest season; the pitcher's own seasons are excluded).")
+    V, stats, info = comp_pool()
+    me = df[(df.player_name == who) & (df.game_year == sel)]
+    me_pf = arsenal(me.assign(pitcher=0))   # one combined arsenal for this name + season
+    if me_pf.empty:
+        st.info("Not enough pitches to describe this arsenal.")
+    else:
+        x = arsenal_vec(me_pf, stats).reindex(columns=V.columns, fill_value=0.0).values[0]
+        dist = np.sqrt(((V.values - x) ** 2).sum(axis=1))
+        pid = info.index.get_level_values('pitcher')
+        dist[pid.isin(me.pitcher.unique())] = np.inf
+        # one row per pitcher: his closest season
+        ranked = pd.Series(dist, index=pid).sort_values()
+        ranked = ranked[np.isfinite(ranked.values)]
+        first = ~ranked.index.duplicated()
+        top = [int(np.flatnonzero((pid == p) & (dist == d))[0])
+               for p, d in ranked[first].head(10).items()]
+        comps = info.iloc[top].reset_index()
+        comps['Overall Stuff'] = 100 + 10 * (comps.grade - mu) / sd
+        st.write(f"**{who}, {sel}:** {mix_label(me_pf).iloc[0]}")
+        st.dataframe(comps[['name','game_year','mix','Overall Stuff']]
+                     .rename(columns={'name':'Pitcher','game_year':'Season','mix':'Pitch mix'}),
+                     width='stretch', hide_index=True,
+                     column_config={'Season': st.column_config.NumberColumn(format="%d"),
+                                    'Overall Stuff': st.column_config.NumberColumn(format="%.0f")})
 
 with tab3:
     st.subheader("Design a pitch")
