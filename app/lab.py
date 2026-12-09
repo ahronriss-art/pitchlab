@@ -11,7 +11,9 @@ def model_path(season=None):
     # models/stuff_<T>.txt is trained only on seasons < T (src/train_walkforward.py).
     # Grade a season with the newest such model at or before it, so grades are
     # out-of-sample; seasons with none (the first) fall back to stuff_model.txt.
-    # season=None (Sandbox) means the newest model.
+    # season=None (Sandbox) means the newest model. That is normally the model for the
+    # season AFTER the last one in the data (trained on every season we have), which
+    # has NO backtest until that season is played; the Sandbox says so on screen.
     ys = sorted(int(p.stem.split('_')[1]) for p in pathlib.Path("models").glob("stuff_[0-9]*.txt"))
     ok = [y for y in ys if season is None or y <= season]
     return f"models/stuff_{ok[-1]}.txt" if ok else "models/stuff_model.txt"
@@ -226,6 +228,12 @@ with tab2:
 
 with tab3:
     st.subheader("Design a pitch")
+    sb_year = int(pathlib.Path(model_path()).stem.split('_')[1]) if model_path() != "models/stuff_model.txt" else None
+    last_year = int(mlb.game_year.max())
+    if sb_year and sb_year > last_year:
+        st.caption(f"Graded by the {sb_year} model, trained on {int(mlb.game_year.min())}–{last_year}. "
+                   f"**It has no backtest yet:** there's no {sb_year} data to grade it against. "
+                   f"The backtest in the header covers the earlier per-season models.")
     c1, c2, c3 = st.columns([1,1,1.2])
     velo = c1.slider("Velocity (mph)", 65.0, 105.0, 94.0, 0.5)
     spin = c1.slider("Spin (rpm)", 1000, 3200, 2300, 25)
