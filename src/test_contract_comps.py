@@ -3,7 +3,9 @@
 Leave-one-out: for each contract, standardize the matching features on the OTHER
 contracts only, take its k=10 nearest (Euclidean) on
 age / service time / role / K-BB% / innings, and predict its AAV as the mean of
-their AAVs, inflation-adjusted (CPI-U, contracts/inflation.csv) to its signing year.
+their AAVs, adjusted to its signing year by MLB salary growth (contracts/inflation.csv:
+MLBPA average player salary per season, via AP; 2020 at full-season pay;
+2026 estimated as 2025 x the 2026/2025 opening-day ratio, until MLBPA publishes it).
 Baseline: the mean adjusted AAV of the other contracts in the same service-time
 bucket (0-1, 1-2, 2-3 years; all others if the bucket is empty).
 
@@ -26,7 +28,7 @@ SELECT c.player_name, c.signing_date, c.age_at_signing, c.service_years, c.aav_m
        s.role, s.k_bb_pct, s.ip, s.flag
 FROM contracts c JOIN contract_snapshots s USING (mlbam_id, signing_date)
 """).df()
-cpi = pd.read_csv("contracts/inflation.csv").set_index('year').cpi_u
+idx = pd.read_csv("contracts/inflation.csv").set_index('year').mlb_avg_salary
 d['year'] = pd.to_datetime(d.signing_date).dt.year
 d['is_sp'] = (d.role == 'SP').astype(float)
 d['bucket'] = d.service_years.clip(upper=2.999).astype(int)
@@ -44,7 +46,7 @@ if n < 3:
 pred_comp, pred_base = [], []
 for i in range(n):
     o = d.drop(index=i)
-    adj = o.aav_m * cpi[d.year[i]] / o.year.map(cpi)          # others in target's dollars
+    adj = o.aav_m * idx[d.year[i]] / o.year.map(idx)          # others in target's dollars
     mu, sd = o[FEATS].mean(), o[FEATS].std().replace(0, 1).fillna(1)
     z = (o[FEATS] - mu) / sd
     zi = (d.loc[i, FEATS] - mu) / sd
