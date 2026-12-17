@@ -9,7 +9,8 @@
   "is_foreign"
  ],
  "range_pct": [
-  0.0,
-  100.0
- ]
+  2.5,
+  97.5
+ ],
+ "range_rule": "set by user from the holdout calibration table"
 }

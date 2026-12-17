@@ -4,9 +4,10 @@
  "n": 45,
  "k": 10,
  "range_pct": [
-  0.0,
-  100.0
+  2.5,
+  97.5
  ],
+ "range_rule": "set by user from the holdout calibration table",
  "tuned_on_holdout": [
   "feature selection",
   "foreign_career rule",
@@ -32,6 +33,6 @@
  "n_recent": 28,
  "mae_recent": 2.51,
  "corr_recent": 0.596,
- "coverage": 0.822,
- "coverage_recent": 0.821
+ "coverage": 0.778,
+ "coverage_recent": 0.75
 }

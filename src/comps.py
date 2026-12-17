@@ -5,9 +5,10 @@ z-scored features (scaled on the pool, never on the target). Each comp's AAV is
 moved to the target's year with MLB average salary growth (contracts/inflation.csv).
 
 The range is a pair of percentiles of the k comps' adjusted AAVs, so it widens
-when the comps disagree. The pair is chosen by the holdout test as the narrowest
-symmetric pair that covered >= TARGET_COVERAGE of actual AAVs, and stored with the
-features in contracts/comps_features.json. Real coverage is in comps_accuracy.json.
+when the comps disagree. The pair is FIXED_PCT (2.5-97.5, chosen by the user
+from the holdout calibration table: 78% coverage vs 82% for the comps' full spread,
+but narrower); with FIXED_PCT = None the test picks the narrowest symmetric pair
+covering >= TARGET_COVERAGE. Stored with the features in contracts/comps_features.json. Real coverage is in comps_accuracy.json.
 """
 import json, pathlib
 import numpy as np, pandas as pd
@@ -15,6 +16,7 @@ import numpy as np, pandas as pd
 K = 10
 DEFAULT_PCT = (10, 90)
 TARGET_COVERAGE = 0.80
+FIXED_PCT = (2.5, 97.5)
 BASE_FEATS = ['age_at_signing', 'service_years', 'is_sp', 'k_bb_pct', 'ip']
 CANDIDATE_FEATS = ['years', 'is_foreign']
 ACCURACY = pathlib.Path("contracts/comps_accuracy.json")

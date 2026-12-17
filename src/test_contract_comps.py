@@ -17,14 +17,15 @@ baseline correlation. Below MIN_N the script reports the numbers but gives no ve
 
 Range calibration: with the final features, every symmetric percentile pair
 (p, 100-p), p = 0, 2.5, ..., 45, of the held-out comps' AAVs is checked; the
-narrowest pair whose coverage of actual AAVs is >= TARGET_COVERAGE is used.
+narrowest pair whose coverage of actual AAVs is >= TARGET_COVERAGE is used,
+unless comps.FIXED_PCT sets the pair (currently 2.5-97.5, the user's choice).
 This is tuned on the same holdout it is scored on, so true coverage on new deals
 is likely somewhat lower. Results go to contracts/comps_accuracy.json and the
 chosen features to contracts/comps_features.json, which value_contract.py reads.
 """
 import datetime as dt, json, warnings
 import duckdb, numpy as np, pandas as pd
-from comps import (K, DEFAULT_PCT, TARGET_COVERAGE, BASE_FEATS, CANDIDATE_FEATS, ACCURACY, FEATS_FILE,
+from comps import (K, DEFAULT_PCT, TARGET_COVERAGE, FIXED_PCT, BASE_FEATS, CANDIDATE_FEATS, ACCURACY, FEATS_FILE,
                    deflator, load_pool, match, summarize)
 
 warnings.simplefilter('ignore', FutureWarning)
@@ -112,11 +113,16 @@ for p in np.arange(0, 47.5, 2.5):
                     width=np.median(b[:, 1] - b[:, 0]), lo=b[:, 0], hi=b[:, 1]))
     print(f"  {p:5.1f}-{100 - p:5.1f} {inside.mean():8.0%} {inside[recent].mean():6.0%} "
           f"{np.median(b[:, 1] - b[:, 0]):9.2f}")
-ok = [c for c in cal if c['cover'] >= TARGET_COVERAGE]
-chosen = max(ok, key=lambda c: c['pair'][0]) if ok else cal[0]
-if not ok:
-    print(f"  NO percentile pair reaches {TARGET_COVERAGE:.0%}; using min-max of the comps")
-print(f"  chosen: {chosen['pair'][0]:g}th-{chosen['pair'][1]:g}th percentile, "
+if FIXED_PCT:
+    chosen = next(c for c in cal if c['pair'] == tuple(map(float, FIXED_PCT)))
+    rule = "set by user from the holdout calibration table"
+else:
+    ok = [c for c in cal if c['cover'] >= TARGET_COVERAGE]
+    chosen = max(ok, key=lambda c: c['pair'][0]) if ok else cal[0]
+    rule = f"narrowest pair covering >= {TARGET_COVERAGE:.0%}"
+    if not ok:
+        print(f"  NO percentile pair reaches {TARGET_COVERAGE:.0%}; using min-max of the comps")
+print(f"  chosen ({rule}): {chosen['pair'][0]:g}th-{chosen['pair'][1]:g}th percentile, "
       f"coverage {chosen['cover']:.0%} ({chosen['cover_recent']:.0%} for {RECENT}+)")
 fm['lo'], fm['hi'], fm['cover'], fm['cover_recent'] = (chosen['lo'], chosen['hi'],
                                                         chosen['cover'], chosen['cover_recent'])
@@ -145,9 +151,9 @@ else:
     verdict = "PASS" if lo > 0 and fm['corr'] > r_(pb, y) else "FAIL"
     print("\n" + verdict)
 
-FEATS_FILE.write_text(json.dumps({'features': final, 'range_pct': chosen['pair']}, indent=1))
+FEATS_FILE.write_text(json.dumps({'features': final, 'range_pct': chosen['pair'], 'range_rule': rule}, indent=1))
 ACCURACY.write_text(json.dumps(dict(
-    run_date=str(dt.date.today()), verdict=verdict, n=int(n), k=K, range_pct=chosen['pair'],
+    run_date=str(dt.date.today()), verdict=verdict, n=int(n), k=K, range_pct=chosen['pair'], range_rule=rule,
     tuned_on_holdout=['feature selection', 'foreign_career rule', 'range percentiles'],
     features=final, mae=round(fm['mae'], 2), corr=round(fm['corr'], 3),
     baseline_mae=round(mae(pb), 2), mae_diff_ci=[round(lo, 2), round(hi, 2)],

@@ -12,7 +12,7 @@ K-BB%, innings, role from his Stats API game logs; foreign_career from his
 affiliated-ball record (override with --foreign yes/no).
 
 The range is a percentile pair of the comps' AAVs (moved to the target year by
-MLB average salary growth), chosen by the holdout test to cover ~80% of actual deals. Accuracy is read from the last holdout run of
+MLB average salary growth), set from the holdout calibration (see comps.FIXED_PCT). Accuracy is read from the last holdout run of
 test_contract_comps.py, not hard-coded.
 """
 import argparse, datetime as dt, json, re, sys, warnings
@@ -138,7 +138,7 @@ if acc:
     print(f"\nACCURACY (holdout test {acc['run_date']}, {acc['n']} signed deals, each predicted from the others):")
     print(f"  average error ${acc['mae']:.2f}M per year of AAV (corr {acc['corr']:.2f}); "
           f"weaker on {acc['recent_from']}+ deals: ${acc['mae_recent']:.2f}M (n={acc['n_recent']}).")
-    print(f"  range = {pct_txt}, picked as the narrowest that caught >= 80%: "
+    print(f"  range = {pct_txt} ({acc.get('range_rule', '')}): "
           f"it caught {acc['coverage']:.0%} of actual AAVs ({acc['coverage_recent']:.0%} for {acc['recent_from']}+).")
     t = acc['tuned_on_holdout']
     print(f"  CAVEAT: the {', the '.join(t[:-1])} and the {t[-1]} were all chosen on these same {acc['n']} deals,")
