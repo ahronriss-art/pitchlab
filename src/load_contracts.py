@@ -13,7 +13,8 @@ CACHE = pathlib.Path("contracts/people.json")
 REQ = ['player_name', 'mlbam_id', 'signing_date', 'age_at_signing', 'service_time',
        'years', 'total_guarantee_m', 'aav_m', 'club_options']
 
-df = pd.read_csv(CSV, dtype={'club_options': str, 'notes': str})
+# service_time must stay text: read as float, "1.170" would become 1.17 (= 1 yr 17 days)
+df = pd.read_csv(CSV, dtype={'service_time': str, 'club_options': str, 'notes': str})
 missing = [c for c in REQ if c not in df.columns]
 assert not missing, f"missing columns: {missing}"
 df['signing_date'] = pd.to_datetime(df.signing_date).dt.date
@@ -21,9 +22,13 @@ df = df.dropna(subset=['mlbam_id', 'signing_date', 'aav_m'])
 df['mlbam_id'] = df.mlbam_id.astype(int)
 assert not df.duplicated(['mlbam_id', 'signing_date']).any(), "duplicate contract rows"
 
-# service time 1.012 -> 1 + 12/172 years
-st = df.service_time.map(lambda s: f"{float(s):.3f}")
-df['service_years'] = st.str.split('.').map(lambda p: int(p[0]) + int(p[1]) / 172)
+# service time "1.012" -> 1 + 12/172 years. Must be exactly years.DDD text.
+df['service_time'] = df.service_time.str.strip()
+bad_st = ~df.service_time.str.fullmatch(r"\d+\.\d{3}")
+assert not bad_st.any(), f"service_time not in years.DDD text form: {df.loc[bad_st, ['player_name', 'service_time']].values.tolist()}"
+days = df.service_time.str.split('.').str[1].astype(int)
+assert (days < 172).all(), f"service_time days >= 172: {df.loc[days >= 172, 'player_name'].tolist()}"
+df['service_years'] = df.service_time.str.split('.').str[0].astype(int) + days / 172
 
 # AAV sanity check against total / years
 bad = (df.aav_m - df.total_guarantee_m / df.years).abs() > 0.05
