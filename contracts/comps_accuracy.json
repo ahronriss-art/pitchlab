@@ -1,0 +1,37 @@
+{
+ "run_date": "2026-12-16",
+ "verdict": "PASS",
+ "n": 45,
+ "k": 10,
+ "range_pct": [
+  0.0,
+  100.0
+ ],
+ "tuned_on_holdout": [
+  "feature selection",
+  "foreign_career rule",
+  "range percentiles"
+ ],
+ "features": [
+  "age_at_signing",
+  "service_years",
+  "is_sp",
+  "k_bb_pct",
+  "ip",
+  "years",
+  "is_foreign"
+ ],
+ "mae": 2.1,
+ "corr": 0.609,
+ "baseline_mae": 2.96,
+ "mae_diff_ci": [
+  0.52,
+  1.2
+ ],
+ "recent_from": 2018,
+ "n_recent": 28,
+ "mae_recent": 2.51,
+ "corr_recent": 0.596,
+ "coverage": 0.822,
+ "coverage_recent": 0.821
+}

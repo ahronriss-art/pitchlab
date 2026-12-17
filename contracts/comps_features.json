@@ -1,0 +1,15 @@
+{
+ "features": [
+  "age_at_signing",
+  "service_years",
+  "is_sp",
+  "k_bb_pct",
+  "ip",
+  "years",
+  "is_foreign"
+ ],
+ "range_pct": [
+  0.0,
+  100.0
+ ]
+}

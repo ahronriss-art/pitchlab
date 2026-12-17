@@ -22,11 +22,15 @@ From the pitch data (starts 2021-04-01):
                    data; pitch_data_note says so when it's under 80%. This affects
                    stuff/fb_velo/velo_trend only, not the matching features.
 
+foreign_career   proxy for a pro career outside affiliated ball (NPB/KBO), which no
+                 stat here covers; see statsapi.foreign_career. foreign_reason says why.
+
 flag (excludes the contract from the step-3 test): no MLB games before signing,
 or under 40 IP.
 """
-import datetime as dt, json, pathlib, urllib.request
+import datetime as dt, json, pathlib
 import duckdb, lightgbm as lgb, numpy as np, pandas as pd
+from statsapi import counting, foreign_career
 
 DATA_START = dt.date(2021, 4, 1)
 con = duckdb.connect("data/pitchlab.duckdb")
@@ -35,26 +39,7 @@ for col in ('signing_date', 'mlb_debut'):
     C[col] = pd.to_datetime(C[col]).dt.date
 ids = ",".join(map(str, C.mlbam_id.unique()))
 
-CACHE = pathlib.Path("data/statsapi_gamelogs")
-CACHE.mkdir(parents=True, exist_ok=True)
-
-def gamelog(pid, season):
-    """One row per regular-season MLB game pitched. Completed seasons are cached."""
-    f = CACHE / f"{pid}_{season}.json"
-    if f.exists():
-        splits = json.loads(f.read_text())
-    else:
-        url = (f"https://statsapi.mlb.com/api/v1/people/{pid}/stats"
-               f"?stats=gameLog&group=pitching&season={season}&gameType=R")
-        with urllib.request.urlopen(url, timeout=30) as r:
-            st = json.load(r)['stats']
-        splits = st[0]['splits'] if st else []
-        if season < dt.date.today().year:
-            f.write_text(json.dumps(splits))
-    return pd.DataFrame([dict(date=dt.date.fromisoformat(x['date']), bf=x['stat']['battersFaced'],
-                              k=x['stat']['strikeOuts'], bb=x['stat']['baseOnBalls'],
-                              outs=x['stat']['outs'], gs=x['stat']['gamesStarted'])
-                         for x in splits], columns=['date', 'bf', 'k', 'bb', 'outs', 'gs'])
+PEOPLE = json.loads(pathlib.Path("contracts/people.json").read_text())
 
 # ---- Stuff: same features and models as the app ---------------------------------
 FEATS = ['velo', 'h_break', 'v_break', 'spin', 'extension', 'velo_diff', 'h_diff', 'v_diff', 'same_hand']
@@ -96,11 +81,9 @@ for c in C.itertuples():
     before = lambda d: d[(d.pitcher == c.mlbam_id) & (d.game_date < c.signing_date)]
     debut = c.mlb_debut
     has_debut = debut is not None and not pd.isna(debut) and debut < c.signing_date
-    gl = (pd.concat([gamelog(c.mlbam_id, y) for y in range(debut.year, c.signing_date.year + 1)])
-          if has_debut else gamelog(c.mlbam_id, c.signing_date.year).iloc[:0])
-    gl = gl[gl.date < c.signing_date]
-    n_pa, k, bb, outs = gl.bf.sum(), gl.k.sum(), gl.bb.sum(), gl.outs.sum()
-    games, n_starts = len(gl), int(gl.gs.sum())
+    cs = counting(c.mlbam_id, debut if has_debut else None, c.signing_date)
+    fc, fc_why = foreign_career(c.mlbam_id, PEOPLE[str(c.mlbam_id)]['birth_date'],
+                                debut if has_debut else None, c.signing_date)
 
     m = before(mine)
     stuff = np.nan
@@ -116,17 +99,13 @@ for c in C.itertuples():
 
     cov = (max(0, (c.signing_date - max(debut, DATA_START)).days) / (c.signing_date - debut).days
            if has_debut else np.nan)
-    ip = outs / 3
     flags = []
-    if games == 0: flags.append("no MLB games before signing")
-    elif ip < 40: flags.append("under 40 IP")
+    if cs['games'] == 0: flags.append("no MLB games before signing")
+    elif cs['ip'] < 40: flags.append("under 40 IP")
     note = (f"pitch data covers {cov:.0%} of career (debut {debut}); Stuff/velo partial"
             if cov < 0.8 else None) if has_debut else None
-    rows.append(dict(mlbam_id=c.mlbam_id, signing_date=c.signing_date, pa=n_pa,
-                     k_bb_pct=(k - bb) / n_pa * 100 if n_pa else np.nan, ip=round(ip, 1),
-                     games=games, starts=n_starts,
-                     role=('SP' if n_starts >= games / 2 else 'RP') if games else None,
-                     stuff=stuff, fb_velo=fb_velo, velo_trend=trend,
+    rows.append(dict(mlbam_id=c.mlbam_id, signing_date=c.signing_date, **cs,
+                     foreign_career=fc, foreign_reason=fc_why, stuff=stuff, fb_velo=fb_velo, velo_trend=trend,
                      pitch_coverage=cov, pitch_data_note=note, flag="; ".join(flags) or None))
 
 S = pd.DataFrame(rows)
